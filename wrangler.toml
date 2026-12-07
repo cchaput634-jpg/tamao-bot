@@ -10,7 +10,7 @@ PING_LIVE_ROLE_ID = "1579478210704318644"
 TWITCH_USERNAME = "valkyvi"
 TWITCH_BROADCASTER_ID = "271466443"
 DISCORD_INVITE_URL = "https://discord.gg/kurWyjdU7j"
-CHAT_REMINDER_MINUTES = "35"
+CHAT_REMINDER_MINUTES = "30"
 WORKER_URL = "https://tamao-bot.c-chaput634.workers.dev"
 
 # Vérifie toutes les 2 minutes si Valky est en live sur Twitch

@@ -419,7 +419,15 @@ async function maybeSendTwitchDiscordReminder(env, stream) {
   const lastSent = lastSentRaw ? Number(lastSentRaw) : 0;
   if (now - lastSent < intervalMin * 60 * 1000) return;
 
-  const message = `🌙 Rejoignez le Discord pour papoter hors-live, voir les annonces et ne rater aucun stream 👉 ${env.DISCORD_INVITE_URL}`;
+  const reminders = [
+    `🌙 Rejoignez le Discord pour papoter hors-live, voir les annonces et ne rater aucun stream 👉 ${env.DISCORD_INVITE_URL}`,
+    `✨ Pensez à vos points de chaîne ! 🐾 Nourri Tamao (50) • 💧 Hydrate toi ! (100) • 🃏 Tire moi une carte ! (300) • 🔮 Mauvais Karma : impose un mot en RP (500) • ✨ Triple tirage ! (800)`,
+  ];
+
+  const idxRaw = await env.TAMAO_KV.get("chat_reminder_index");
+  const idx = idxRaw ? Number(idxRaw) % reminders.length : 0;
+  const message = reminders[idx];
+  const nextIdx = (idx + 1) % reminders.length;
 
   // Tente d'abord une annonce colorée (/announce violet)
   const annRes = await fetch(
@@ -437,6 +445,7 @@ async function maybeSendTwitchDiscordReminder(env, stream) {
 
   if (annRes.ok || annRes.status === 204) {
     await env.TAMAO_KV.put("last_chat_reminder_at", String(now));
+    await env.TAMAO_KV.put("chat_reminder_index", String(nextIdx));
     return;
   }
 
@@ -457,6 +466,7 @@ async function maybeSendTwitchDiscordReminder(env, stream) {
 
   if (chatRes.ok) {
     await env.TAMAO_KV.put("last_chat_reminder_at", String(now));
+    await env.TAMAO_KV.put("chat_reminder_index", String(nextIdx));
   } else {
     console.error("Twitch chat reminder failed:", chatRes.status, await chatRes.text());
   }
