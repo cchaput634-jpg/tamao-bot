@@ -58,6 +58,17 @@ const TAMAO_MOODS = [
   `Tamao souffle sur un papillon imaginaire. Personne n'est en sécurité. ${E.rageGif}`,
 ];
 
+const LIVE_MESSAGES = [
+  (roleId) =>
+    `Miaouuu ! <@&${roleId}> Valky vient de lancer son live — ramenez les friandises, ma gamelle est vide ! ${E.loveGif}`,
+  (roleId) =>
+    `Psst ! <@&${roleId}> Mon humaine est en live ! Venez me donner des friandises (et regarder Valky, accessoirement) ${E.coucou}`,
+  (roleId) =>
+    `ALERTE FRIANDISES ! <@&${roleId}> Valky est en live sur Twitch — je vous attends sur mon croissant de lune ! ${E.loveGif}`,
+  (roleId) =>
+    `Miaou ! <@&${roleId}> J'ai réussi à faire lancer le live à Valky… ça mérite bien quelques friandises, non ? ${E.mefiant}`,
+];
+
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 function hexToBytes(hex) {
@@ -318,7 +329,7 @@ async function checkTwitchLive(env) {
     .replace("{height}", "720") + `?t=${Date.now()}`;
 
   await discordApi(env, "POST", `/channels/${env.LIVE_CHANNEL_ID}/messages`, {
-    content: `<@&${env.PING_LIVE_ROLE_ID}> **Valky est en live !** Installe-toi, elle mélange les cartes… ${E.loveGif}`,
+    content: pick(LIVE_MESSAGES)(env.PING_LIVE_ROLE_ID),
     embeds: [
       {
         title: stream.title || "Valky est en live sur Twitch !",
@@ -337,7 +348,7 @@ async function checkTwitchLive(env) {
           },
         ],
         image: { url: thumb },
-        footer: { text: "✦ V A L K Y ✦ • Annoncé par Tamao" },
+        footer: { text: "🐾 Tamao attend ses friandises sur Twitch !" },
         timestamp: stream.started_at,
       },
     ],
@@ -348,8 +359,8 @@ async function checkTwitchLive(env) {
           {
             type: 2,
             style: 5, // Link button
-            label: "Rejoindre le live sur Twitch",
-            emoji: { name: "🌙" },
+            label: "Rejoindre le live & donner des friandises",
+            emoji: { name: "🐾" },
             url: twitchUrl,
           },
         ],
