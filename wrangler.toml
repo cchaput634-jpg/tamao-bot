@@ -1,0 +1,18 @@
+name = "tamao-bot"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+DISCORD_GUILD_ID = "1579476629615288431"
+DISCORD_PUBLIC_KEY = "1f0852a67a95738834a43571306d867d4d616b1ea261bde2f76345020705f292"
+LIVE_CHANNEL_ID = "1579478245475090442"
+PING_LIVE_ROLE_ID = "1579478210704318644"
+TWITCH_USERNAME = "valkyvi"
+
+# Vérifie toutes les 2 minutes si Valky est en live sur Twitch
+[triggers]
+crons = ["*/2 * * * *"]
+
+[[kv_namespaces]]
+binding = "TAMAO_KV"
+id = "a61758250d6b400788b0c9ce4b00b536"
