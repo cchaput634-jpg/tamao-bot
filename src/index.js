@@ -58,16 +58,8 @@ const TAMAO_MOODS = [
   `Tamao souffle sur un papillon imaginaire. Personne n'est en sécurité. ${E.rageGif}`,
 ];
 
-const LIVE_MESSAGES = [
-  (roleId) =>
-    `Miaouuu ! <@&${roleId}> Valky vient de lancer son live — ramenez les friandises, ma gamelle est vide ! ${E.loveGif}`,
-  (roleId) =>
-    `Psst ! <@&${roleId}> Mon humaine est en live ! Venez me donner des friandises (et regarder Valky, accessoirement) ${E.coucou}`,
-  (roleId) =>
-    `ALERTE FRIANDISES ! <@&${roleId}> Valky est en live sur Twitch — je vous attends sur mon croissant de lune ! ${E.loveGif}`,
-  (roleId) =>
-    `Miaou ! <@&${roleId}> J'ai réussi à faire lancer le live à Valky… ça mérite bien quelques friandises, non ? ${E.mefiant}`,
-];
+const LIVE_MESSAGE = (roleId) =>
+  `Psst ! <@&${roleId}> Mon humaine est en live ! Venez me donner des friandises (et regarder Valky, accessoirement) ${E.coucou}`;
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
@@ -329,7 +321,7 @@ async function checkTwitchLive(env) {
     .replace("{height}", "720") + `?t=${Date.now()}`;
 
   await discordApi(env, "POST", `/channels/${env.LIVE_CHANNEL_ID}/messages`, {
-    content: pick(LIVE_MESSAGES)(env.PING_LIVE_ROLE_ID),
+    content: LIVE_MESSAGE(env.PING_LIVE_ROLE_ID),
     embeds: [
       {
         title: stream.title || "Valky est en live sur Twitch !",
