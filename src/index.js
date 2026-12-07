@@ -305,66 +305,226 @@ async function checkTwitchLive(env) {
     return;
   }
 
+  // 1. Annonce Discord (une seule fois par live)
   const lastStreamId = env.TAMAO_KV ? await env.TAMAO_KV.get("last_stream_id") : null;
-  if (lastStreamId === stream.id) {
-    // Déjà annoncé pour ce live
+  if (lastStreamId !== stream.id) {
+    if (env.TAMAO_KV) {
+      await env.TAMAO_KV.put("last_stream_id", stream.id);
+    }
+
+    const twitchUrl = `https://www.twitch.tv/${username}`;
+    const thumb =
+      stream.thumbnail_url
+        .replace("{width}", "1280")
+        .replace("{height}", "720") + `?t=${Date.now()}`;
+
+    await discordApi(env, "POST", `/channels/${env.LIVE_CHANNEL_ID}/messages`, {
+      content: LIVE_MESSAGE(env.PING_LIVE_ROLE_ID),
+      embeds: [
+        {
+          title: stream.title || "Valky est en live sur Twitch !",
+          url: twitchUrl,
+          color: 0xe5b85b,
+          fields: [
+            {
+              name: "🎮 Catégorie",
+              value: stream.game_name || "Just Chatting",
+              inline: true,
+            },
+            {
+              name: "🌙 Chaîne",
+              value: `[twitch.tv/${username}](${twitchUrl})`,
+              inline: true,
+            },
+          ],
+          image: { url: thumb },
+          footer: { text: "🐾 Tamao attend ses friandises sur Twitch !" },
+          timestamp: stream.started_at,
+        },
+      ],
+      components: [
+        {
+          type: 1,
+          components: [
+            {
+              type: 2,
+              style: 5, // Link button
+              label: "Rejoindre le live & donner des friandises",
+              emoji: { name: "🐾" },
+              url: twitchUrl,
+            },
+          ],
+        },
+      ],
+    });
+  }
+
+  // 2. Rappel périodique du lien Discord dans le chat Twitch (uniquement en live)
+  await maybeSendTwitchDiscordReminder(env, stream);
+}
+
+async function getTwitchUserToken(env) {
+  if (!env.TAMAO_KV) return null;
+  const raw = await env.TAMAO_KV.get("twitch_user_auth");
+  if (!raw) return null;
+
+  const auth = JSON.parse(raw);
+  // Si encore valide (> 5 min), on le réutilise
+  if (auth.access_token && auth.expires_at && Date.now() < auth.expires_at - 300_000) {
+    return auth.access_token;
+  }
+
+  if (!auth.refresh_token) return null;
+
+  const res = await fetch("https://id.twitch.tv/oauth2/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: env.TWITCH_CLIENT_ID,
+      client_secret: env.TWITCH_CLIENT_SECRET,
+      grant_type: "refresh_token",
+      refresh_token: auth.refresh_token,
+    }),
+  });
+
+  if (!res.ok) {
+    console.error("Twitch user token refresh failed:", res.status, await res.text());
+    return null;
+  }
+
+  const refreshed = await res.json();
+  const updated = {
+    access_token: refreshed.access_token,
+    refresh_token: refreshed.refresh_token || auth.refresh_token,
+    expires_at: Date.now() + (refreshed.expires_in || 14400) * 1000,
+  };
+  await env.TAMAO_KV.put("twitch_user_auth", JSON.stringify(updated));
+  return updated.access_token;
+}
+
+async function maybeSendTwitchDiscordReminder(env, stream) {
+  if (!env.TAMAO_KV || !env.TWITCH_BROADCASTER_ID || !env.DISCORD_INVITE_URL) return;
+
+  const userToken = await getTwitchUserToken(env);
+  if (!userToken) return;
+
+  const intervalMin = Number(env.CHAT_REMINDER_MINUTES || 35);
+  const now = Date.now();
+  const startedAt = new Date(stream.started_at).getTime();
+
+  // Attend au moins 15 min après le début du live avant le 1er rappel
+  if (now - startedAt < 15 * 60 * 1000) return;
+
+  const lastSentRaw = await env.TAMAO_KV.get("last_chat_reminder_at");
+  const lastSent = lastSentRaw ? Number(lastSentRaw) : 0;
+  if (now - lastSent < intervalMin * 60 * 1000) return;
+
+  const message = `🐾 Tamao : Psst ! Rejoignez le Sanctuaire sur Discord pour papoter hors-live, voir les annonces et ne rater aucun live 👉 ${env.DISCORD_INVITE_URL}`;
+
+  // Tente d'abord une annonce colorée (/announce violet)
+  const annRes = await fetch(
+    `https://api.twitch.tv/helix/chat/announcements?broadcaster_id=${env.TWITCH_BROADCASTER_ID}&moderator_id=${env.TWITCH_BROADCASTER_ID}`,
+    {
+      method: "POST",
+      headers: {
+        "Client-ID": env.TWITCH_CLIENT_ID,
+        Authorization: `Bearer ${userToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ message, color: "purple" }),
+    }
+  );
+
+  if (annRes.ok || annRes.status === 204) {
+    await env.TAMAO_KV.put("last_chat_reminder_at", String(now));
     return;
   }
 
-  if (env.TAMAO_KV) {
-    await env.TAMAO_KV.put("last_stream_id", stream.id);
+  // Fallback en message chat classique si besoin
+  const chatRes = await fetch("https://api.twitch.tv/helix/chat/messages", {
+    method: "POST",
+    headers: {
+      "Client-ID": env.TWITCH_CLIENT_ID,
+      Authorization: `Bearer ${userToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      broadcaster_id: env.TWITCH_BROADCASTER_ID,
+      sender_id: env.TWITCH_BROADCASTER_ID,
+      message,
+    }),
+  });
+
+  if (chatRes.ok) {
+    await env.TAMAO_KV.put("last_chat_reminder_at", String(now));
+  } else {
+    console.error("Twitch chat reminder failed:", chatRes.status, await chatRes.text());
+  }
+}
+
+async function handleTwitchOAuthCallback(code, env) {
+  const res = await fetch("https://id.twitch.tv/oauth2/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: env.TWITCH_CLIENT_ID,
+      client_secret: env.TWITCH_CLIENT_SECRET,
+      code,
+      grant_type: "authorization_code",
+      redirect_uri: env.WORKER_URL,
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    return new Response(`Erreur d'autorisation Twitch (${res.status}) : ${errText}`, {
+      status: 400,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
   }
 
-  const twitchUrl = `https://www.twitch.tv/${username}`;
-  const thumb = stream.thumbnail_url
-    .replace("{width}", "1280")
-    .replace("{height}", "720") + `?t=${Date.now()}`;
+  const data = await res.json();
+  await env.TAMAO_KV.put(
+    "twitch_user_auth",
+    JSON.stringify({
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+      expires_at: Date.now() + (data.expires_in || 14400) * 1000,
+    })
+  );
 
-  await discordApi(env, "POST", `/channels/${env.LIVE_CHANNEL_ID}/messages`, {
-    content: LIVE_MESSAGE(env.PING_LIVE_ROLE_ID),
-    embeds: [
-      {
-        title: stream.title || "Valky est en live sur Twitch !",
-        url: twitchUrl,
-        color: 0xe5b85b,
-        fields: [
-          {
-            name: "🎮 Catégorie",
-            value: stream.game_name || "Just Chatting",
-            inline: true,
-          },
-          {
-            name: "🌙 Chaîne",
-            value: `[twitch.tv/${username}](${twitchUrl})`,
-            inline: true,
-          },
-        ],
-        image: { url: thumb },
-        footer: { text: "🐾 Tamao attend ses friandises sur Twitch !" },
-        timestamp: stream.started_at,
-      },
-    ],
-    components: [
-      {
-        type: 1,
-        components: [
-          {
-            type: 2,
-            style: 5, // Link button
-            label: "Rejoindre le live & donner des friandises",
-            emoji: { name: "🐾" },
-            url: twitchUrl,
-          },
-        ],
-      },
-    ],
-  });
+  return new Response(
+    `<!doctype html><html lang="fr"><meta charset="utf-8"><body style="font-family:sans-serif;background:#0f1630;color:#fde68a;display:grid;place-items:center;min-height:100vh;text-align:center;padding:24px;"><div><h1>🌙 C'est connecté !</h1><p style="color:#e2e8f0;max-width:460px;">Tamao peut maintenant poster automatiquement le lien de ton Discord dans le chat Twitch toutes les ${env.CHAT_REMINDER_MINUTES || 35} minutes quand tu es en live 🐾<br><br>Tu peux fermer cet onglet !</p></div></body></html>`,
+    { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } }
+  );
 }
 
 export default {
   async fetch(request, env) {
+    const url = new URL(request.url);
+
     if (request.method === "GET") {
-      return new Response("Tamao est réveillée et prête ! 🌙", { status: 200 });
+      if (url.pathname === "/twitch-auth") {
+        const authUrl =
+          "https://id.twitch.tv/oauth2/authorize?" +
+          new URLSearchParams({
+            client_id: env.TWITCH_CLIENT_ID,
+            redirect_uri: env.WORKER_URL,
+            response_type: "code",
+            scope: "moderator:manage:announcements user:write:chat",
+          }).toString();
+        return Response.redirect(authUrl, 302);
+      }
+
+      const code = url.searchParams.get("code");
+      if (code) {
+        return handleTwitchOAuthCallback(code, env);
+      }
+
+      return new Response("Tamao est réveillée et prête ! 🌙", {
+        status: 200,
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      });
     }
     if (request.method !== "POST") {
       return new Response("Method Not Allowed", { status: 405 });
