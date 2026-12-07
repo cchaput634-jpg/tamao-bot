@@ -419,7 +419,7 @@ async function maybeSendTwitchDiscordReminder(env, stream) {
   const lastSent = lastSentRaw ? Number(lastSentRaw) : 0;
   if (now - lastSent < intervalMin * 60 * 1000) return;
 
-  const message = `🐾 Tamao : Psst ! Rejoignez le Sanctuaire sur Discord pour papoter hors-live, voir les annonces et ne rater aucun live 👉 ${env.DISCORD_INVITE_URL}`;
+  const message = `🌙 Rejoignez le Discord pour papoter hors-live, voir les annonces et ne rater aucun stream 👉 ${env.DISCORD_INVITE_URL}`;
 
   // Tente d'abord une annonce colorée (/announce violet)
   const annRes = await fetch(
